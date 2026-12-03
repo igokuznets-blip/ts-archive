@@ -1,4 +1,6 @@
 data/
+models/
 .git/
 tests/
 **/__pycache__
+*.zip

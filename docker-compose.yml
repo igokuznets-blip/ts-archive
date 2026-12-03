@@ -2,8 +2,19 @@
 # PostgreSQL + файловая система + FFmpeg-воркеры + FastAPI + Nginx (X-Accel-Redirect).
 name: ts-archive
 
+x-build-args: &build-args
+  PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+  APT_MIRROR: ${APT_MIRROR:-}
+  APT_SECURITY_MIRROR: ${APT_SECURITY_MIRROR:-}
+  PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+  PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+
 x-app: &app
-  build: { context: ., dockerfile: app/Dockerfile, target: app }
+  build:
+    context: .
+    dockerfile: app/Dockerfile
+    target: app
+    args: *build-args
   image: ${APP_IMAGE:-ts-archive:latest}
   restart: unless-stopped
   env_file: .env
@@ -57,7 +68,11 @@ services:
   # Модель: sh tools/get_models.sh (→ ./models), затем INT8: см. README.
   worker-detect:
     <<: *app
-    build: { context: ., dockerfile: app/Dockerfile, target: detect }
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: detect
+      args: *build-args
     image: ${DETECT_IMAGE:-ts-archive-detect:latest}
     command: ["worker"]
     environment:
