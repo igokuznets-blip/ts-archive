@@ -1,0 +1,31 @@
+name: Build Docker Images
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build images via tools/build_images.sh
+        run: |
+          ./tools/build_images.sh --tag ci-test
+
+      - name: Inspect built images
+        run: |
+          docker images --format "table {{.Repository}}:{{.Tag}}\t{{.Size}}" | grep -E "REPOSITORY|ts-archive"
+
+      - name: Smoke-test app and detect containers
+        run: |
+          docker run --rm ts-archive:ci-test --help | head -n 5
+          docker run --rm --entrypoint ffmpeg ts-archive:ci-test -version | head -n 1
+          docker run --rm --entrypoint python ts-archive-detect:ci-test -c "import openvino, nncf, numpy, PIL; print('detect deps ok:', openvino.__version__, numpy.__version__)"
+
+      - name: Validate docker compose config
+        run: |
+          cp .env.example .env
+          APP_IMAGE=ts-archive:ci-test DETECT_IMAGE=ts-archive-detect:ci-test docker compose config --quiet
+          echo "docker compose config OK"
