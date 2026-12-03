@@ -311,6 +311,9 @@ db/migrations/001_init.sql, 002_detect.sql (detection, очередь разме
 models/                   модели детектора (tools/get_models.sh)
 nginx/nginx.conf          X-Accel-Redirect, Range, gzip плейлистов, опциональный basic auth
 web/                      интерфейс; web/vendor/hls.min.js (hls.js 1.7.4, Apache-2.0) — без внешних запросов
+tools/build_images.sh     сборка Docker-образов app и detect (поддерживает зеркала Nexus и --push)
+tools/push_nexus.sh       публикация образов проекта (и базовых с --with-base) в Docker-реестр Nexus
+tools/save_load_images.sh сохранение и загрузка всех образов стека в .tar.gz для офлайн-переноса
 tools/gen_test_data.py    генератор тестовых файлов ~80 МБ с разрывом и дефектами
 tools/get_models.sh       загрузка YOLOX (GitHub или Nexus)
 tools/get_hardhat.py      загрузка датасета Hard Hat Workers (CC0) для обучения модели касок
@@ -351,15 +354,51 @@ python3 tools/gen_test_data.py --out data/archive/incoming --vehicles SV-07 --ca
 - SFTP: `docker compose --profile sftp up -d` (порт 2222, логин и пароль в `.env`).
 - rsync или scp с ноутбука выгрузки, SMB или NFS-шара — любой способ, который пишет в каталог. Файлы с расширениями `.part`, `.tmp` и скрытые не обрабатываются. Остальные берутся после `INGEST_STABLE_SECONDS` без изменений.
 
-### Изолированная сеть (Nexus)
+## Сборка образов (`tools/build_images.sh`)
+
+Скрипт `tools/build_images.sh` собирает оба образа из `app/Dockerfile`:
+- `app` (`ts-archive`) — API, `worker-ingest`, `worker-media` (Python 3.12 + FFmpeg + tini);
+- `detect` (`ts-archive-detect`) — `worker-detect` (добавляет `numpy`, OpenVINO, NNCF, Pillow).
+
+Скрипт читает переменные из `.env` (если файл есть), при этом переменные окружения и флаги командной строки имеют приоритет.
+
 ```bash
-docker build -f app/Dockerfile \
-  --build-arg APT_MIRROR=http://nexus.local/repository/debian \
-  --build-arg PIP_INDEX_URL=http://nexus.local/repository/pypi/simple \
-  -t nexus.local:5000/ts-archive:1.0.0 .
-docker push nexus.local:5000/ts-archive:1.0.0
+# Обычная сборка обоих образов (ts-archive:latest и ts-archive-detect:latest)
+./tools/build_images.sh
+
+# Сборка с тегом версии, префиксом реестра и сразу отправкой в Nexus
+./tools/build_images.sh --registry nexus.local:5000 --tag 1.0.0 --push
+
+# Собрать только образ воркера разметки без кеша
+./tools/build_images.sh --only detect --no-cache
 ```
-Затем в `.env` укажите `APP_IMAGE`, `POSTGRES_IMAGE` и `NGINX_IMAGE` из Nexus. hls.js лежит в проекте, интерфейс ничего не загружает из интернета.
+
+### Изолированная сеть (Nexus)
+
+Для сборки без прямого доступа в интернет задайте зеркала в `.env` (или передайте через окружение перед запуском `./tools/build_images.sh`):
+
+```env
+PYTHON_IMAGE=nexus.local:5000/python:3.12-slim
+APT_MIRROR=http://nexus.local/repository/debian
+APT_SECURITY_MIRROR=http://nexus.local/repository/debian-security
+PIP_INDEX_URL=http://nexus.local/repository/pypi/simple
+PIP_TRUSTED_HOST=nexus.local
+```
+
+После сборки перенести образы на сервер в закрытом контуре можно двумя способами:
+
+```bash
+# 1. Через Docker-реестр Nexus (флаг --with-base также перенесёт postgres, nginx и python)
+./tools/push_nexus.sh nexus.local:5000 1.0.0 --with-base
+
+# 2. Через .tar.gz-архив на носителе (без доступа к реестру)
+./tools/save_load_images.sh save ./ts-archive-images.tar.gz
+./tools/save_load_images.sh load ./ts-archive-images.tar.gz
+```
+
+На целевом сервере укажите в `.env` адреса образов из Nexus (`APP_IMAGE`, `DETECT_IMAGE`, `POSTGRES_IMAGE`, `NGINX_IMAGE`). Фронтенд автономен (`hls.min.js` лежит в `web/vendor/`), модели YOLOX загружаются из `raw`-репозитория Nexus через `MODELS_URL=... sh tools/get_models.sh`.
+
+Для быстрой проверки сборки образов в GitHub Actions добавлен ручной workflow `.github/workflows/build-images.yml` (`workflow_dispatch`).
 
 ## API
 
