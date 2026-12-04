@@ -1,18 +1,45 @@
 ARG PYTHON_IMAGE=python:3.12-slim
+ARG FFMPEG_IMAGE=${PYTHON_IMAGE}
+
+# Если передан FFMPEG_IMAGE (образ с установленным ffmpeg), забираем ffmpeg, ffprobe
+# и все их .so-зависимости, чтобы собирать основной образ без apt-get и deb.debian.org.
+FROM ${FFMPEG_IMAGE} AS ffmpeg-src
+RUN mkdir -p /out/bin /out/lib \
+ && if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then \
+      for b in ffmpeg ffprobe; do \
+        p="$(command -v "$b")"; \
+        cp -L "$p" "/out/bin/$b"; \
+        ldd "$p" 2>/dev/null | awk '/=> \// {print $3}' | while read -r lib; do \
+          base="$(basename "$lib")"; \
+          case "$base" in \
+            libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libresolv.so*|ld-linux*) continue ;; \
+          esac; \
+          [ -e "/out/lib/$base" ] || cp -L "$lib" "/out/lib/$base"; \
+        done; \
+      done; \
+    fi
+
 FROM ${PYTHON_IMAGE} AS app
 
-# ffmpeg из репозитория дистрибутива; для изолированной сети укажите зеркала Nexus
-# через --build-arg APT_MIRROR=http://nexus.local/repository/debian
-# и при необходимости --build-arg APT_SECURITY_MIRROR=http://nexus.local/repository/debian-security
+# ffmpeg из FFMPEG_IMAGE (без apt-get) либо из репозитория Debian (через APT_MIRROR в закрытой сети)
 ARG APT_MIRROR=
 ARG APT_SECURITY_MIRROR=
-RUN if [ -n "$APT_SECURITY_MIRROR" ]; then \
-      sed -i "s|http://deb.debian.org/debian-security|$APT_SECURITY_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
- && if [ -n "$APT_MIRROR" ]; then \
-      sed -i "s|http://deb.debian.org/debian\([^a-z-]\)|$APT_MIRROR\1|g; s|http://deb.debian.org/debian$|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg tini \
- && rm -rf /var/lib/apt/lists/*
+COPY --from=ffmpeg-src /out/ /opt/ffmpeg/
+RUN if [ -x /opt/ffmpeg/bin/ffmpeg ]; then \
+      mv /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/; \
+      echo "/opt/ffmpeg/lib" > /etc/ld.so.conf.d/zz-ffmpeg.conf; \
+      ldconfig; \
+    else \
+      rm -rf /opt/ffmpeg; \
+      if [ -n "$APT_SECURITY_MIRROR" ]; then \
+        sed -i "s|http://deb.debian.org/debian-security|$APT_SECURITY_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi; \
+      if [ -n "$APT_MIRROR" ]; then \
+        sed -i "s|http://deb.debian.org/debian\([^a-z-]\)|$APT_MIRROR\1|g; s|http://deb.debian.org/debian$|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi; \
+      apt-get update; \
+      apt-get install -y --no-install-recommends ffmpeg; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi \
+ && ffmpeg -version >/dev/null && ffprobe -version >/dev/null
 
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG PIP_TRUSTED_HOST=
@@ -28,7 +55,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app MIGRATIONS_DIR=/app/db/migrations ARCHIVE
 
 RUN useradd -u 1000 -m tsa && mkdir -p /archive && chown tsa /archive
 USER tsa
-ENTRYPOINT ["/usr/bin/tini", "--", "python", "-m", "tsarchive"]
+ENTRYPOINT ["python", "-m", "tsarchive"]
 CMD ["worker"]
 
 # ---------------------------------------------------------------- образ воркера разметки

@@ -379,6 +379,9 @@ python3 tools/gen_test_data.py --out data/archive/incoming --vehicles SV-07 --ca
 
 ```env
 PYTHON_IMAGE=nexus.local:5000/python:3.12-slim
+# Если нет APT-зеркала Debian, укажите образ с ffmpeg — apt-get вызываться не будет:
+FFMPEG_IMAGE=nexus.local:5000/ffmpeg:7
+# Или укажите зеркала Debian, если FFMPEG_IMAGE не используется:
 APT_MIRROR=http://nexus.local/repository/debian
 APT_SECURITY_MIRROR=http://nexus.local/repository/debian-security
 PIP_INDEX_URL=http://nexus.local/repository/pypi/simple
