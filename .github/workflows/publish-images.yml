@@ -1,0 +1,66 @@
+name: Publish Docker Images
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег образов (например 1.0.0)"
+        required: true
+      latest:
+        description: "Также обновить тег latest"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve tag
+        id: vars
+        run: |
+          RAW="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=${RAW#v}" >> "$GITHUB_OUTPUT"
+          echo "registry=$(echo "$REGISTRY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push via tools/build_images.sh
+        run: |
+          chmod +x tools/build_images.sh
+          ./tools/build_images.sh \
+            --registry "${{ steps.vars.outputs.registry }}" \
+            --tag "${{ steps.vars.outputs.tag }}" \
+            --push
+
+      - name: Smoke-test pushed images
+        run: |
+          R="${{ steps.vars.outputs.registry }}"; T="${{ steps.vars.outputs.tag }}"
+          docker run --rm "$R/ts-archive:$T" --help | head -n 5
+          docker run --rm --entrypoint ffmpeg "$R/ts-archive:$T" -version | head -n 1
+          docker run --rm --entrypoint python "$R/ts-archive-detect:$T" \
+            -c "import openvino, nncf, numpy, PIL; print('detect deps ok')"
+
+      - name: Tag and push latest
+        if: ${{ github.event.inputs.latest == 'true' || startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          R="${{ steps.vars.outputs.registry }}"; T="${{ steps.vars.outputs.tag }}"
+          for img in ts-archive ts-archive-detect; do
+            docker tag "$R/$img:$T" "$R/$img:latest"
+            docker push "$R/$img:latest"
+          done
