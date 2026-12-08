@@ -42,10 +42,12 @@ RUN if [ -x /opt/ffmpeg/bin/ffmpeg ]; then \
  && ffmpeg -version >/dev/null && ffprobe -version >/dev/null
 
 ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_EXTRA_INDEX_URL=
 ARG PIP_TRUSTED_HOST=
 WORKDIR /app
 COPY app/requirements.txt .
 RUN pip install --no-cache-dir --index-url "$PIP_INDEX_URL" \
+      ${PIP_EXTRA_INDEX_URL:+--extra-index-url "$PIP_EXTRA_INDEX_URL"} \
       ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} \
       -r requirements.txt
 
@@ -62,10 +64,12 @@ CMD ["worker"]
 # docker compose build worker-detect   (target detect: + numpy, OpenVINO, NNCF для INT8)
 FROM app AS detect
 ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_EXTRA_INDEX_URL=
 ARG PIP_TRUSTED_HOST=
 USER root
 COPY app/requirements-detect.txt .
 RUN pip install --no-cache-dir --index-url "$PIP_INDEX_URL" \
+      ${PIP_EXTRA_INDEX_URL:+--extra-index-url "$PIP_EXTRA_INDEX_URL"} \
       ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} \
       -r requirements-detect.txt
 USER tsa
