@@ -352,7 +352,7 @@ Nginx слушает 443 (TLS 1.2/1.3, HTTP/2), порт 80 отвечает р�
 - После замены сертификата: `docker compose exec nginx nginx -s reload`.
 - Без TLS (тестовый стенд или TLS на внешнем балансировщике): `NGINX_CONF=./nginx/nginx.http.conf`, `HTTP_PORT=8080`.
 - Порт 443 на хосте требует запуска Docker от root; для rootless Podman задайте `HTTPS_PORT=8443` или `net.ipv4.ip_unprivileged_port_start=443`. Откройте порт в firewalld: `firewall-cmd --permanent --add-service=https && firewall-cmd --reload`.
-- Если nginx в Nexus старше 1.25.1, замените в `nginx/nginx.conf` строку `http2 on;` на `listen 443 ssl http2 default_server;`.
+- Если nginx в Nexus старше 1.25.1, удалите в `nginx/nginx.conf` строку `http2 on;` и допишите `http2` в `listen 443 ssl http2 default_server;`.
 
 Если была развёрнута предыдущая версия (со склеенными MP4), схема БД изменилась. Пересоздайте базу, верните файлы из `raw/` в `incoming/{техника}/{камера}/` и удалите `segments/` и `raw_packs/`. Файлы будут приняты и проиндексированы заново.
 
