@@ -148,7 +148,7 @@ docker compose exec api python -m tsarchive detect all      # пересчита
 ### Зоны и исключения камеры
 Координаты — доли кадра (0..1), многоугольники. `ignore` — люди с центром рамки внутри не учитываются (например, оператор в кабине или отражение в стекле). `zones` — именованные зоны: человек считается в зоне, если низ рамки (ноги) внутри. Такие интервалы помечаются красным, их можно искать отдельно.
 ```bash
-curl -X PUT http://host:8080/api/cameras/5/detect-config -H 'Content-Type: application/json' -d '{
+curl -k -X PUT https://host/api/cameras/5/detect-config -H 'Content-Type: application/json' -d '{
   "ignore": [[[0,0.55],[0.35,0.55],[0.35,1],[0,1]]],
   "zones": {"Под стрелой": [[0.55,0.45],[1,0.45],[1,1],[0.55,1]]},
   "min_conf": 0.5, "requeue": true}'
@@ -309,7 +309,11 @@ app/tsarchive/
   __main__.py             CLI
 db/migrations/001_init.sql, 002_detect.sql (detection, очередь разметки, зоны камер)
 models/                   модели детектора (tools/get_models.sh)
-nginx/nginx.conf          X-Accel-Redirect, Range, gzip плейлистов, опциональный basic auth
+nginx/nginx.conf          HTTPS на 443 (80 -> редирект), TLS 1.2/1.3, HTTP/2
+nginx/nginx.http.conf     вариант без TLS (NGINX_CONF)
+nginx/locations.conf      общие location: X-Accel-Redirect, Range, gzip плейлистов, basic auth
+nginx/certs/              tls.crt и tls.key (в git не попадают)
+tools/gen_cert.sh         самоподписанный сертификат или CSR для корпоративного CA
 web/                      интерфейс; web/vendor/hls.min.js (hls.js 1.7.4, Apache-2.0) — без внешних запросов
 tools/build_images.sh     сборка Docker-образов app и detect (поддерживает зеркала Nexus и --push)
 tools/push_nexus.sh       публикация образов проекта (и базовых с --with-base) в Docker-реестр Nexus
@@ -333,9 +337,22 @@ tests/test_heads.py       тесты сопоставления голов с л
 cp .env.example .env              # поменяйте POSTGRES_PASSWORD, пути, порт
 mkdir -p data/archive data/pgdata
 sudo chown -R 1000:1000 data/archive    # воркеры работают от uid 1000
+sh tools/gen_cert.sh archive.local 10.0.0.15   # или положите свои tls.crt/tls.key в nginx/certs/
 docker compose up -d --build
-# интерфейс: http://<host>:8080   документация API: http://<host>:8080/api/docs
+# интерфейс: https://<host>/   документация API: https://<host>/api/docs
 ```
+
+### HTTPS (порт 443)
+
+Nginx слушает 443 (TLS 1.2/1.3, HTTP/2), порт 80 отвечает редиректом 301 на https и `/healthz` для проверок. Порты и каталог сертификатов задаются в `.env`: `HTTPS_PORT`, `HTTP_PORT`, `TLS_CERT_DIR`.
+
+- `tls.crt` — сертификат сервера, за ним промежуточные CA в одном PEM; `tls.key` — ключ без пароля.
+- Сертификат корпоративного CA: `sh tools/gen_cert.sh --csr archive.corp.local 10.0.0.15` создаст `tls.key` и `tls.csr`; подписанный сертификат сохраните как `nginx/certs/tls.crt`.
+- Самоподписанный сертификат подходит для проверки; браузер покажет предупреждение, пока сертификат не добавлен в доверенные.
+- После замены сертификата: `docker compose exec nginx nginx -s reload`.
+- Без TLS (тестовый стенд или TLS на внешнем балансировщике): `NGINX_CONF=./nginx/nginx.http.conf`, `HTTP_PORT=8080`.
+- Порт 443 на хосте требует запуска Docker от root; для rootless Podman задайте `HTTPS_PORT=8443` или `net.ipv4.ip_unprivileged_port_start=443`. Откройте порт в firewalld: `firewall-cmd --permanent --add-service=https && firewall-cmd --reload`.
+- Если nginx в Nexus старше 1.25.1, замените в `nginx/nginx.conf` строку `http2 on;` на `listen 443 ssl http2 default_server;`.
 
 Если была развёрнута предыдущая версия (со склеенными MP4), схема БД изменилась. Пересоздайте базу, верните файлы из `raw/` в `incoming/{техника}/{камера}/` и удалите `segments/` и `raw_packs/`. Файлы будут приняты и проиндексированы заново.
 
