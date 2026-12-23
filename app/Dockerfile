@@ -53,6 +53,9 @@ RUN pip install --no-cache-dir --index-url "$PIP_INDEX_URL" \
 
 COPY app/tsarchive ./tsarchive
 COPY db/migrations ./db/migrations
+# Права на код не должны зависеть от umask и режимов файлов в контексте сборки:
+# при копировании проекта с сохранением 600 образ получился бы нечитаемым для пользователя tsa.
+RUN chmod -R a+rX /app
 ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app MIGRATIONS_DIR=/app/db/migrations ARCHIVE_ROOT=/archive
 
 RUN useradd -u 1000 -m tsa && mkdir -p /archive && chown tsa /archive
