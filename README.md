@@ -315,6 +315,7 @@ nginx/nginx.http.conf     вариант без TLS (NGINX_CONF)
 nginx/locations.conf      общие location: X-Accel-Redirect, Range, gzip плейлистов, basic auth
 nginx/certs/              tls.crt и tls.key (в git не попадают)
 tools/gen_cert.sh         самоподписанный сертификат или CSR для корпоративного CA
+tools/raw_to_incoming.sh  возврат файлов из raw/ в incoming/ после пересоздания БД
 web/                      интерфейс; web/vendor/hls.min.js (hls.js 1.7.4, Apache-2.0) — без внешних запросов
 tools/build_images.sh     сборка Docker-образов app и detect (поддерживает зеркала Nexus и --push)
 tools/push_nexus.sh       публикация образов проекта (и базовых с --with-base) в Docker-реестр Nexus
@@ -473,6 +474,32 @@ PIP_TRUSTED_HOST=nexus.local
 - Браузеры: всё с MediaSource Extensions через hls.js (Chrome, Edge, Firefox, Яндекс Браузер), Safari — нативный HLS. Проверено в Chrome.
 
 ## Эксплуатация
+
+### Пароль БД и пересоздание базы
+
+`POSTGRES_PASSWORD` из `.env` применяется только при инициализации пустого каталога `PGDATA_PATH`. Если пароль изменили позже, база останется со старым паролем, и API с воркерами не подключатся (`password authentication failed`).
+
+Сменить пароль без потери данных:
+
+```bash
+docker compose exec db psql -U tsa -d tsarchive -c "ALTER ROLE tsa PASSWORD 'новый-пароль';"
+# затем тот же пароль в .env (POSTGRES_PASSWORD) и пересоздание контейнеров:
+docker compose up -d --force-recreate api worker-ingest worker-media worker-detect
+```
+
+Полное пересоздание базы (индекс, разметка и превью пропадут, исходники в `raw/` останутся):
+
+```bash
+docker compose down
+sudo mv data/pgdata data/pgdata.old    # старые данные остаются на диске
+docker compose up -d                   # db создастся заново, api и worker применят миграции
+docker compose stop worker-ingest worker-media worker-detect
+sh tools/raw_to_incoming.sh            # вернуть файлы из raw/ в incoming/, структура сохраняется
+docker compose start worker-ingest worker-media worker-detect
+```
+
+Пароль должен состоять из букв и цифр. Символы `@ : / # ? %` и пробел ломают `DATABASE_URL`, который compose собирает как `postgresql://user:пароль@db:5432/база`, и подключение падает даже при верном пароле.
+
 
 ```bash
 docker compose up -d --scale worker-media=4        # больше параллельных probe/индексаций
