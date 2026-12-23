@@ -321,6 +321,7 @@ tools/build_images.sh     сборка Docker-образов app и detect (по
 tools/push_nexus.sh       публикация образов проекта (и базовых с --with-base) в Docker-реестр Nexus
 tools/save_load_images.sh сохранение и загрузка всех образов стека в .tar.gz для офлайн-переноса
 tools/gen_test_data.py    генератор тестовых файлов ~80 МБ с разрывом и дефектами
+tools/gen_test_data.sh    тот же генератор через ffmpeg из образа (если ffmpeg на хосте сломан)
 tools/get_models.sh       загрузка YOLOX (GitHub или Nexus)
 tools/get_hardhat.py      загрузка датасета Hard Hat Workers (CC0) для обучения модели касок
 tools/train_heads.py      обучение детектора голов YOLOX-nano (PyTorch, CPU) → models/heads_nano.onnx
@@ -377,10 +378,12 @@ Nginx слушает 443 (TLS 1.2/1.3, HTTP/2), порт 80 отвечает р�
 Тестовые данные (файлы по 160 с ≈ 80 МБ, 720p; разрыв записи, битый файл, дубликат и файл с неверным именем):
 
 ```bash
-python3 tools/gen_test_data.py --out data/archive/incoming --minutes 30
+sh tools/gen_test_data.sh --minutes 30
 # MPEG-2 Video, чтобы проверить прокси:
-python3 tools/gen_test_data.py --out data/archive/incoming --vehicles SV-07 --cameras front --vcodec mpeg2video
+sh tools/gen_test_data.sh --vehicles SV-07 --cameras front --vcodec mpeg2video
 ```
+
+Скрипт запускает генератор в контейнере `api`, поэтому системный ffmpeg на хосте не нужен. Прямой запуск `python3 tools/gen_test_data.py --out data/archive/incoming ...` тоже возможен, если ffmpeg на хосте исправен, и требует пакета libx264 для кодека по умолчанию.
 
 Сегмент закрывается по разрыву, по достижении часа или после простоя `IDLE_CLOSE_SEC` (10 мин) — тогда он появится на таймлайне.
 

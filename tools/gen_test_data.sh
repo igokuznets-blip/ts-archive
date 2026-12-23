@@ -1,0 +1,13 @@
+#!/bin/sh
+# Тестовые файлы MPEG-TS через ffmpeg из образа приложения.
+# Нужен, когда системный ffmpeg на хосте не работает (несовместимые библиотеки).
+#   sh tools/gen_test_data.sh --minutes 6
+#   sh tools/gen_test_data.sh --minutes 30 --vehicles SV-07 --cameras front --vcodec mpeg2video
+# Все аргументы передаются tools/gen_test_data.py, каталог приёма подставляется сам.
+set -eu
+cd "$(dirname "$0")/.."
+SERVICE="${APP_SERVICE:-api}"
+exec docker compose run --rm --no-deps \
+  --entrypoint python \
+  -v "$(pwd)/tools:/tools:ro" \
+  "$SERVICE" /tools/gen_test_data.py --out /archive/incoming "$@"
