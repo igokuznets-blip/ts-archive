@@ -78,11 +78,20 @@ def main():
             hue += 70
             print(f"{v}/{c}: {n} фрагментов")
     if not a.no_defects:
-        first = sorted((out / a.vehicles[0] / a.cameras[0]).glob("*.ts"))
-        (out / a.vehicles[0] / a.cameras[0] / "20260115_235959_000.ts").write_bytes(b"\x00" * 4096)
-        shutil.copy(first[0], out / a.vehicles[0] / a.cameras[0] / "20260115_235958_000.ts")
-        (out / "garbage_name.ts").write_bytes(first[1].read_bytes())
-        print("добавлены дефекты: битый файл, дубликат, файл с неверным именем")
+        cam_dir = out / a.vehicles[0] / a.cameras[0]
+        cam_dir.mkdir(parents=True, exist_ok=True)
+        # битый файл: приём должен отправить его в quarantine/probe_failed
+        (cam_dir / "20260115_235959_000.ts").write_bytes(b"\x00" * 4096)
+        first = sorted(cam_dir.glob("*.ts"))
+        first = [f for f in first if f.name != "20260115_235959_000.ts"]
+        if len(first) < 2:
+            # файлы уже забрал воркер приёма: генерация шла при запущенном конвейере
+            print("дефекты (дубликат, неверное имя) не созданы: в каталоге нет готовых файлов.\n"
+                  "Остановите приём на время генерации: docker compose stop worker-ingest")
+        else:
+            shutil.copy(first[0], cam_dir / "20260115_235958_000.ts")
+            (out / "garbage_name.ts").write_bytes(first[1].read_bytes())
+            print("добавлены дефекты: битый файл, дубликат, файл с неверным именем")
 
 
 if __name__ == "__main__":
