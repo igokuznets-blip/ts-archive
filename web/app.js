@@ -12,6 +12,12 @@ const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pa
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h} ч ${pad(m)} мин` : m ? `${m} мин ${pad(x)} с` : `${x} с`; };
 
+/* Открытие по адресу каталога без слэша ("/ppdk") ломает относительные пути: браузер
+   считает последний сегмент файлом и ищет style.css в корне. Добавляем слэш и перезагружаем. */
+if (!location.pathname.endsWith("/") && !/\.[^/]*$/.test(location.pathname)) {
+  location.replace(location.pathname + "/" + location.search);
+}
+
 /* Базовый путь приложения: пусто при публикации с корня сайта, "/prefix" при работе
    под префиксом (например, за ingress по адресу /ppdk/). Адреса API в коде и в ответах
    сервера абсолютные ("/api/..."), поэтому к ним подставляется база. */
