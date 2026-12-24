@@ -243,7 +243,9 @@ def segment_playlist(seg_id: int):
             "WHERE segment_id=%s ORDER BY offset_in_segment", (seg_id,)).fetchall()
     if not frags:
         raise HTTPException(404, "у сегмента нет фрагментов")
-    text = hls.build_playlist(frags, s["duration"], lambda f: f"/api/fragments/{f['id']}/media",
+    # Адреса кусков — относительные от плейлиста ("../../fragments/..."), чтобы они верно
+    # разрешались и с корня сайта, и при публикации под префиксом (за ingress).
+    text = hls.build_playlist(frags, s["duration"], lambda f: f"../../fragments/{f['id']}/media",
                               settings.hls_chunk_sec)
     return Response(text, media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": f"private, max-age={settings.playlist_cache_sec}"})

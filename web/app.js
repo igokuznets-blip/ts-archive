@@ -12,10 +12,41 @@ const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pa
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h} ч ${pad(m)} мин` : m ? `${m} мин ${pad(x)} с` : `${x} с`; };
 
+/* Базовый путь приложения: пусто при публикации с корня сайта, "/prefix" при работе
+   под префиксом (например, за ingress по адресу /ppdk/). Адреса API в коде и в ответах
+   сервера абсолютные ("/api/..."), поэтому к ним подставляется база. */
+const BASE = (() => {
+  const p = location.pathname;
+  return p.endsWith("/") ? p.slice(0, -1) : p.replace(/\/[^/]*$/, "");
+})();
+const withBase = (u) => (typeof u === "string" && u.startsWith("/api/") ? BASE + u : u);
+function withBaseDeep(v) {
+  if (typeof v === "string") return withBase(v);
+  if (Array.isArray(v)) return v.map(withBaseDeep);
+  if (v && typeof v === "object") { const o = {}; for (const k in v) o[k] = withBaseDeep(v[k]); return o; }
+  return v;
+}
+
+/* Плейлист HLS под префиксом: адреса кусков внутри него абсолютные ("/api/..."), поэтому
+   при работе за ingress они разрешаются в корень домена и не находят API. В этом режиме
+   плейлист читается, адреса кусков приводятся к абсолютным с учётом базы, и hls.js получает
+   его через blob. С корня сайта функция возвращает исходный адрес без изменений. */
+async function sourceForHls(url) {
+  if (!BASE) return url;
+  const abs = new URL(url, location.href);
+  const r = await fetch(abs.href);
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  const text = (await r.text()).split("\n").map((line) => {
+    const s = line.trim();
+    return !s || s.startsWith("#") ? line : new URL(withBase(s), abs).href;
+  }).join("\n");
+  return URL.createObjectURL(new Blob([text], { type: "application/vnd.apple.mpegurl" }));
+}
+
 async function api(path, opts) {
-  const r = await fetch(path, opts);
+  const r = await fetch(withBase(path), opts);
   if (!r.ok) { let msg = r.statusText; try { msg = (await r.json()).detail || msg; } catch (_) {} throw new Error(msg); }
-  return r.json();
+  return withBaseDeep(await r.json());
 }
 function toast(html, ms = 6000) {
   const t = $("toast"); t.innerHTML = html; t.classList.remove("hidden");
@@ -87,7 +118,7 @@ class Player {
     this.video.pause(); this.video.removeAttribute("src"); this.video.load();
   }
   /* загрузка сегмента: исходные TS через hls.js (или нативный HLS в Safari), прокси MP4 — напрямую */
-  load(seg, startAt) {
+  async load(seg, startAt) {
     if (this.hls) { this.hls.destroy(); this.hls = null; }
     const v = this.video;
     const ready = new Promise((res) => { v.addEventListener("loadedmetadata", res, { once: true });
@@ -103,7 +134,7 @@ class Player {
         else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError();
         else toast(`Камера ${this.cam.code}: ошибка воспроизведения (${d.details})`);
       });
-      h.loadSource(seg.urls.hls); h.attachMedia(v); this.hls = h;
+      h.loadSource(await sourceForHls(seg.urls.hls)); h.attachMedia(v); this.hls = h;
     } else if (seg.urls.hls && v.canPlayType("application/vnd.apple.mpegurl")) {
       v.src = seg.urls.hls;
     } else if (seg.urls.video) {
@@ -400,7 +431,7 @@ async function fetchTimeline(force) {
       segments: c.segments.map((s) => ({ ...s, a: Date.parse(s.start), b: Date.parse(s.end) })),
       events: c.events.map((e) => ({ ...e, t: Date.parse(e.ts) })), pending: c.pending_fragments,
       detections: (c.detections || []).map((d) => ({ ...d, a: Date.parse(d.start), b: Date.parse(d.end),
-        thumb: `/api/detections/${d.id}/thumb` })) });
+        thumb: withBase(`/api/detections/${d.id}/thumb`) })) });
     state.tlRange = { from: qf, to: qt, key: state.selected.join(","), at: Date.now() };
     drawTimeline(); renderPeople();
   } catch (e) { toast("Таймлайн: " + e.message); }
